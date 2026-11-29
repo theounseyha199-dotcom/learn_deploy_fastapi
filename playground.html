@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coffee Shop · Order Playground</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f2eb;color:#312921;font:16px/1.5 "DM Sans",system-ui,sans-serif}main{max-width:940px;margin:auto;padding:2rem 1rem}h1,h2{font-family:"DM Serif Text",Georgia,serif}h1{font-size:clamp(2rem,6vw,4rem);margin:0}h2{margin-top:0}section{background:#fffdf9;border:1px solid #d8c9b6;padding:1.25rem;border-radius:12px;margin:1rem 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.coffee{padding:1rem 0;border-bottom:1px solid #dfd4c7}.coffee label{display:inline-block;margin:.4rem 1rem 0 0}input,button{font:inherit}input{padding:.3rem}input[type=number]{width:5rem}button{cursor:pointer;padding:.45rem .8rem;border:1px solid #96765d;border-radius:6px;background:#fff;color:#432f23}button.primary{background:#523a2c;color:white}pre{overflow:auto;background:#f5f1eb;padding:.7rem}output{display:block;color:#693c27}@media(max-width:650px){.grid{display:block}}
+</style>
+<main>
+<h1>Coffee Shop</h1>
+<p>Order Management Playground · Local simulation</p>
+<div class="grid"><section><h2>Menu</h2>
+<label>Customer name <input id="customer" value="Dara" maxlength="50"></label>
+<div id="menu"></div></section>
+<section><h2>Order summary</h2><div id="summary"></div>
+<h3>POST /orders</h3><pre id="request"></pre>
+<button id="copy">Copy JSON</button> <button id="create" class="primary">Create order</button>
+<output id="feedback" aria-live="polite"></output></section></div>
+<section><h2>Order history</h2><div id="history"></div><pre id="response" hidden></pre></section>
+<button id="reset">Reset playground</button>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const coffees = [
+  {id:1,name:"Espresso",category:"Hot",cents:150,initial:2},
+  {id:2,name:"Iced Latte",category:"Cold",cents:250,initial:1},
+  {id:3,name:"Cappuccino",category:"Hot",cents:300,initial:0}
+];
+const orders = [];
+const money = cents => "$" + (cents / 100).toFixed(2);
+function reset() {
+  orders.length = 0;
+  $("customer").value = "Dara";
+  $("menu").innerHTML = coffees.map(c => `<div class="coffee"><strong>${c.name}</strong> · ${c.category} · ${money(c.cents)}<br>
+    <label>Quantity <input id="qty${c.id}" type="number" min="0" max="100" value="${c.initial}"></label>
+    <label><input id="available${c.id}" type="checkbox" checked> Available</label></div>`).join("");
+  $("feedback").textContent = "";
+  $("response").hidden = true;
+  render();
+}
+function selection() {
+  return coffees.map(c => ({coffee_id:c.id,quantity:$("qty"+c.id).valueAsNumber})).filter(i => i.quantity !== 0);
+}
+function render() {
+  const items = selection();
+  const lines = items.map(i => {
+    const c = coffees[i.coffee_id-1];
+    return {name:c.name,qty:i.quantity,cents:c.cents*i.quantity};
+  });
+  $("summary").innerText = lines.map(l => l.name+" × "+l.qty+"   "+money(l.cents)).concat(
+    "Total   "+money(lines.reduce((sum,l)=>sum+l.cents,0))+" · "+lines.reduce((sum,l)=>sum+l.qty,0)+" cups").join("\n");
+  $("request").textContent = JSON.stringify({customer_name:$("customer").value,items},null,2);
+  $("history").innerText = orders.length ? orders.map(o => "#"+o.id+" · "+o.customer_name+" · $"+o.total_price.toFixed(2)).join("\n") : "No orders yet";
+}
+function show(status, body) {
+  $("feedback").textContent = status;
+  $("response").hidden = false;
+  $("response").textContent = JSON.stringify(body,null,2);
+}
+$("create").onclick = () => {
+  const name = $("customer").value, items = selection();
+  if (name.length < 2 || !items.length || items.some(i=>!Number.isInteger(i.quantity)||i.quantity<1||i.quantity>100))
+    return show("422 Validation error",{detail:"Enter a customer name of 2–50 characters and select 1–100 cups per item."});
+  let cents = 0;
+  const snapshots = [];
+  for (const i of items) {
+    const c = coffees[i.coffee_id-1];
+    if (!$("available"+c.id).checked) return show("409 Conflict",{detail:c.name+" is not available"});
+    const subtotal = c.cents*i.quantity;
+    cents += subtotal;
+    snapshots.push({...i,coffee_name:c.name,unit_price:c.cents/100,subtotal:subtotal/100});
+  }
+  const order = {id:orders.length+1,customer_name:name,items:snapshots,total_price:cents/100,status:"Pending"};
+  orders.push(order);
+  render();
+  show("201 Created",order);
+};
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("request").textContent); $("feedback").textContent = "JSON copied"; }
+  catch { const range = document.createRange(); range.selectNodeContents($("request")); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); $("feedback").textContent = "JSON selected. Use your browser’s Copy command."; }
+};
+document.addEventListener("input",render);
+$("reset").onclick = reset;
+reset();
+</script>
+</html>
